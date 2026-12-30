@@ -31,6 +31,7 @@ Institutional row keys are one-way hashes. The tables contain no names, student 
 
 ## Related code
 
+- Public code and result tables: [frozen-warning-ratio-code](https://github.com/lyh112358/frozen-warning-ratio-code)
 - Private experiment backup: `frozen-warning-ratio-workspace` (the full `warning_experiments` engine)
 - Public implementation of the KSEM 2026 line: [ksem2026-kinematic-risk-ensemble](https://github.com/lyh112358/ksem2026-kinematic-risk-ensemble)
 
