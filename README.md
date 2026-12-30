@@ -1,3 +1,5 @@
+> **Merged.** This manuscript repository has been merged into [`frozen-warning-ratio-code`](https://github.com/lyh112358/frozen-warning-ratio-code), together with the experiment code and the result tables. This repository is kept as an archive and is no longer updated.
+
 # Frozen Warning-Ratio Protocol
 
 A frozen warning-ratio protocol for cross-semester academic risk prediction, with an explicit analysis of observation-window timing. This repository contains the manuscript; the modeling tables and the broader dataset release are separate repositories.
