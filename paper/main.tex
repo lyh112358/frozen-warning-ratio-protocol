@@ -1,0 +1,305 @@
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{microtype}
+
+\setlength{\textfloatsep}{6pt plus 2pt minus 2pt}
+\setlength{\floatsep}{5pt plus 1pt minus 1pt}
+\setlength{\intextsep}{5pt plus 1pt minus 1pt}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.8}
+
+\begin{document}
+
+\title{Frozen Warning Ratio: Quota Stability and Window Timing for Cross-Semester Academic Early Warning}
+
+\titlerunning{Frozen Warning Ratio for Cross-Semester Early Warning}
+
+\author{Yinghe Li\inst{1} \and Juan Chen\inst{1,2,3} \and Haiyang Jia\inst{1,2,3}}
+\authorrunning{Y. Li et al.}
+
+\institute{
+College of Computer Science and Technology, Jilin University, Changchun 130012, China \and
+College of Software, Jilin University, Changchun 130012, China \and
+Key Lab.\ of Symbolic Computation and Knowledge Engineering, Jilin University, Changchun 130012, China}
+
+\maketitle
+
+\begin{abstract}
+Because university advising staff and remedial seats are finite, academic early-warning systems must commit intervention quotas before a semester begins. Yet future failure distributions are unknown at term start and shift across semesters. Prior studies often sweep decision thresholds post-hoc on test curves, leaking future labels. Conversely, transferring a fixed probability threshold across semesters causes severe quota drift that monotone calibration cannot repair. We propose the \emph{Frozen Warning Ratio Protocol}, which decouples risk scoring from headcount allocation. On a historical validation year, it freezes the top fraction maximizing the geometric mean of recall and specificity under a minimum-recall guardrail, with a deterministic capacity fallback. On an unseen semester, it flags that exact proportion in one pass while letting tree ensembles handle structural missingness natively without cross-year imputation. We further analyze observation window timing across milestone-aligned term stages using regularized candidate pools. Across a 2020--2025 blended course and the Open University Learning Analytics Dataset (OULAD), ratio freezing eliminates the 69.2\% roster collapse and 16.9\% budget overrun of fixed probability thresholds. Milestone-aligned Stage~2 captures over 70\% of failures, beats calendar cutoffs, and exposes a mid-term compression trap in the blended course. Native missingness matches median imputation for trees, and a prospective Fall 2026 run (899 students) verifies leakage-free deployment readiness.
+\keywords{Educational Data Mining \and Academic Early Warning \and Frozen Warning Ratio \and Cross-Temporal Generalization \and Structural Missingness.}
+\end{abstract}
+
+\section{Introduction}
+In university administration, identifying students at risk of course failure before summative assessment is a time-sensitive administrative task \cite{2,3}. Two constraints are non-negotiable in deployment. First, predictive pipelines must execute strictly blind, single-pass inference on future cohorts. Second, advisory staff and remedial seats are bounded by budgets that must be locked before the term begins.
+
+Prevailing studies evaluate models by sweeping classification thresholds post-hoc over test receiver operating characteristic (ROC) or precision--recall (PR) curves \cite{1,10}. This conditions the decision boundary on the unknown posterior label distribution of the test cohort, so the threshold is uncomputable at term start. Identically distributed random cross-validation likewise ignores cross-semester concept drift \cite{13}, producing a false sense of security that disappears under real cohorts.
+
+We synthesize three industrial challenges:
+\textbf{C1 (Capacity--Threshold Paradox)}---administrators need a headcount quota, while classifiers emit continuous scores whose optimal threshold depends on unobservable labels; \textbf{C2 (Validation Overtuning)}---aggressive search overfits annual variance on small validation cohorts; \textbf{C3 (Timing Trade-off)}---early intervention offers remedial runway but sparse footprints, while late prediction is accurate but leaves little time to act.
+
+To address C1--C3 we introduce the \textbf{Frozen Warning Ratio Protocol}. On a historical validation year, it solves the cutoff rank $k^*$ that maximizes the geometric mean of recall and specificity (G-Mean) subject to $\mathrm{Recall} \ge \alpha$ ($\alpha=0.80$), freezes $p=k^*/n_{\mathrm{val}}$, and flags the top $\mathrm{round}(p \times n_{\mathrm{test}})$ students of the unseen cohort in one forward pass. We evaluate observation windows $T \in \{2,3,4,5\}$ over six instructional stages in both an institutional blended course and the public Open University Learning Analytics Dataset (OULAD) benchmark.
+
+Our contributions are:
+\begin{enumerate}
+\item \textbf{Leakage-free prospective evaluation.} We decouple risk scoring from quota allocation and provide a deterministic boundary fallback, yielding a benchmark that is computable before term start.
+\item \textbf{Counter-intuitive timing dynamics and early-window utility.} Contrary to the assumption that waiting for richer logs monotonically improves deployed warning, Stage~2 already captures over 70\% of blended-course failures within a 31\% quota (test G-Mean 0.7213--0.7443; three-seed mean 0.7355), whereas waiting through mid-term ($T=3,4$) triggers quota over-compression and degrades recall until Stage~5 mock exams arrive; online courses similarly saturate by Stage~3.
+\item \textbf{Imputation-free deployment and audit evidence.} We show that native structural missingness is statistically equivalent to zero and stateful median fill for tree ensembles (within $\pm0.66$ percentage points, pp) while removing 581-dimensional cross-year statistic maintenance. An enrolled-roster withdrawal audit and a prospective Fall 2026 cohort run verify end-to-end deployment readiness.
+\end{enumerate}
+
+\section{Related Work}
+\paragraph{Academic risk prediction and temporal evaluation.} Predicting student failure is a foundational task in educational data mining \cite{2,3,6}. Earlier work used static histories \cite{8,12}; later work exploits Learning Management System (LMS) clickstreams \cite{7,9,11}. OULAD \cite{7} accelerated behavioral modeling, and Adnan et al.\ \cite{10} studied early identification across milestones. Yet Shi et al.'s review of 161 studies \cite{1} found only 9 (5.6\%) with external temporal validation, and Bond et al.\ \cite{5} documented weak ecological validity. Ga\v{s}evi\'c et al.\ \cite{8} and Schwerter et al.\ \cite{13} showed that context and baseline failure rates vary across semesters, so i.i.d.\ shuffling overestimates deployed performance.
+
+\paragraph{Imbalance, post-hoc tuning, and prior work.} Failure is severely imbalanced \cite{6,15}. Synthetic Minority Over-sampling Technique (SMOTE) \cite{14} requires dense vectors and corrupts informative missingness; post-hoc sweeping \cite{10,15} assumes test labels. Li et al.\ \cite{15} combined kinematic features with a recall-penalty objective, reaching test G-Mean 0.7691, but still swept thresholds over $[0.01,0.99]$ on the test cohort and imputed uncompleted tasks with a $1.3\times$ heuristic time penalty. Physical quota pre-allocation and structural missingness remained unaddressed.
+
+\paragraph{Deep sequence and tabular foundation models.} Kusumawardani and Alfarozi \cite{18} showed that weekly aggregation outperformed noisy daily logs on OULAD and that removing positional encodings improved generalization. Tabular foundation models enable fast in-context inference on small generic tables \cite{16,17}, yet their context-size ceilings and GPU-oriented inference footprint hinder integration into stateless CPU-only registrar pipelines. Hyperparameter search also affects results \cite{14}; on small validation cohorts, unconstrained search overfits annual noise, motivating an a priori regularized candidate pool.
+
+\section{Data and Engineering Substrate}
+\subsection{Datasets and formulation}
+We evaluate two heterogeneous educational contexts with course failure as the positive class. Main tables (Tables~\ref{tab:private}--\ref{tab:nan}) evaluate course completers, excluding all formal withdrawals, to maintain a fixed cohort denominator across windows $T\in\{2,3,4,5\}$ and align with prior benchmarks \cite{10,15}; since live deployment can only exclude pre-window drops, Section~\ref{sec:audit} audits active rosters retaining later withdrawals.
+\begin{itemize}
+\item \textbf{Institutional blended course}: six cohorts (2020--2025) of \emph{Fundamentals of Programming}. 2020--2023 train ($N=3{,}633$, failure 3.85\%), 2024 validates ratio freezing ($N=871$, 9.76\%), and 2025 is the blind test set ($N=910$, 10.22\%). Failure prevalence jumps from 3.85\% (2020--2023) to 9.76\%--10.22\% (2024--2025) under deliberate instructional tightening---higher assessment difficulty and stricter grading (stress-tested in Section~\ref{sec:prior_shock}).
+\item \textbf{OULAD}: five courses across four presentations (18 course--presentation pairs); 2013B+2013J train ($N=9{,}489$, failure 33.69\%), 2014B validates ($N=4{,}153$, 35.11\%), and 2014J tests ($N=5{,}714$, 26.69\%), preserving chronological order.
+\end{itemize}
+
+\subsection{Behavioral dynamics}
+The term is partitioned into $M=6$ equal stages, and observation windows cover stages $1..T$. Channels include video, chapter quizzes, homework, and overall activity for the institutional course, and resources, quizzes, forums, and global activity for OULAD. Let $\mathcal{K}_{i,t}$ be completed tasks of student $i$ at stage $t$ with timestamps $\tau_{i,k}$. Let $\Delta\tau_k=\tau_k^{\max}-\tau_k^{\min}$. Besides count, mean, maximum, and last score, we compute five behavioral dynamics---learning earliness ($\mathrm{LE}$), learning stability ($\mathrm{LS}$), learning acceleration ($\mathrm{LAcc}$), relative pacing index ($\mathrm{RPI}$), and completion rate ($\mathrm{CR}$):
+\begin{align}
+\mathrm{LE}_{i,t} &= \frac{1}{|\mathcal{K}_{i,t}|}\sum_{k}\left(1-\frac{\tau_{i,k}-\tau_k^{\min}}{\Delta\tau_k+\epsilon}\right),\\
+\mathrm{LS}_{i,t} &= -\sum_{j} p_{i,j}\log_2(p_{i,j}+\epsilon),\\
+\mathrm{LAcc}_{i,t} &= \frac{1}{|\mathcal{K}_{i,t}|}\sum_{k}\operatorname{Scale}(\Delta^2\tau_{i,k}),\\
+\mathrm{RPI}_{i,t} &= \frac{1}{|\mathcal{K}_{i,t}|}\sum_{k}\frac{\tau_k^{\mathrm{med}}-\tau_{i,k}}{\mathrm{IQR}_k+\epsilon},\\
+\mathrm{CR}_{i,t} &= |\mathcal{K}_{i,t}|/|\mathcal{K}_t|.
+\end{align}
+where $p_{i,j}$ denotes normalized inter-task interval proportions, $\mathrm{IQR}_k$ is the interquartile range, $|\mathcal{K}_t|$ is the number of scheduled task objects in stage $t$, and $\mathrm{Scale}(\cdot)$ robustly scales second-order timestamp differences \cite{15}; cross-stage differences are appended as $\Delta f_{i,m,t}$ (current minus previous stage). All cohort-level normalization bounds use only submissions completed within stages $1..T$, requiring no future or cross-year state. After removing training-year all-empty columns, dimensions for $T\in\{2,3,4,5\}$ are 116, 232, 389, 581 (institutional) and 115, 231, 376, 548 (OULAD).
+
+\subsection{Zero-imputation and structural missingness}\label{sec:missingness}
+Unobserved scores and their differences are retained as \emph{Structural NaNs} rather than imputed by sample statistics or heuristic time penalties \cite{15}. Non-submission is behavioral non-compliance, not random dropout; imputing a cohort median fabricates moderate engagement in audit logs and forces production pipelines to version and synchronize statistics across hundreds of columns ($d=581$ at $T=5$). Preserving native NaNs yields a stateless, zero-imputation pipeline and delegates missingness routing to tree default-split learning. Feature construction runs as stateless SQL-style analytical aggregations over LMS event logs into a fixed-schema wide table, eliminating cross-year imputation state. On a standard CPU, loading the materialized 2025 blind-test $T=5$ table ($910\times608$ disk columns; 581 active features, 4.4 MB) takes 0.10\,s, fitting 200 LightGBM trees takes 0.94\,s, and scoring takes 0.006\,s (vs.\ $\sim$300\,s for CPU Long Short-Term Memory (LSTM) training); Section~\ref{sec:impute} quantifies the resulting invariance.
+
+\section{The Frozen Warning Ratio Protocol}
+\subsection{Frozen ratio and boundary fallback}
+Discrimination uses the geometric mean of recall and specificity, $\mathrm{G\text{-}Mean}=\sqrt{\mathrm{Recall}\times\mathrm{Specificity}}$, which is prevalence-invariant and class-symmetric. On the validation year, students are ranked under an optional institutional capacity ceiling $k_{\max}=\lfloor p_{\max}n_{\mathrm{val}}\rfloor$, $p_{\max}\in(0,1]$:
+\begin{equation}
+k^*=\arg\max_{k\in\mathcal{S}_\alpha}\mathrm{G\text{-}Mean}(k),\qquad
+\mathcal{S}_\alpha=\{k\in[1,k_{\max}]\mid \mathrm{Recall}(k)\ge\alpha\}.
+\end{equation}
+If $\mathcal{S}_\alpha=\emptyset$ (a tight ceiling prevents reaching $\alpha$), a deterministic fallback selects $k^*=\min\arg\max_{k\in[1,k_{\max}]}\mathrm{Recall}(k)$, the smallest in-budget roster achieving maximum feasible recall. Offline benchmarks set $p_{\max}=1$ to measure unconstrained quota demand, while $k_{\max}$ is retained for hard-capped deployments. The ratio $p=k^*/n_{\mathrm{val}}$ is frozen; the test cohort flags the top $\operatorname{round}(p\,n_{\mathrm{test}})$ students (clipped to $[1,n_{\mathrm{test}}]$) in a single pass, with no post-hoc adjustment (Fig.~\ref{fig:protocol}). Operationally, $\alpha=0.80$ is a non-intrusive \emph{safety guardrail}: it leaves optima untouched when validation recall already exceeds $\alpha$, intervening only under severe drift or tighter mandates (Sections~\ref{sec:alpha} and~\ref{sec:prior_shock}).
+
+\subsection{Cost-sensitive weighting instead of SMOTE}
+We use negative-to-positive weighting for XGBoost and balanced class weights for LightGBM, Random Forest (RF), and Extra Trees, and reject SMOTE. Synthetic interpolation distorts boundary density in a space where $p$ represents real advisory capacity; distance-based oversampling also requires dense matrices, destroying structural missingness. Internal weights guide splits, while the external ratio governs headcount, cleanly separating statistical learning from administrative planning.
+
+\subsection{Two-stage search and a priori pruning}
+Three seeds (2026, 42, 1221) each run 40 quasi-random trials followed by 20 Optuna Tree-structured Parzen Estimator (TPE) trials, ranked by out-of-fold (OOF) G-Mean (four-fold leave-one-year-out on the institutional course; two-fold leave-one-presentation-out on OULAD). To control validation overtuning, the institutional course (validation $N=871$) restricts selection to the top 5 OOF candidates, whereas OULAD ($N=4{,}153$) permits the top 10. Pools are locked before test access; test cohorts remain blind during search, early stopping, and quota freezing. Boosting uses patience 50 with a recall-penalized stopping score $\mathrm{G\text{-}Mean}-4\max(0,0.80-\mathrm{Recall})$, where weight 4 discourages under-recall trajectories during early stopping while the final cutoff remains governed by Eq.~(6).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.70\linewidth]{figs/lncs_fig1_protocol.pdf}
+\caption{Architectural contrast between (a) post-hoc threshold sweeping using future test labels and (b) the Frozen Warning Ratio Protocol, which locks $p=k^*/n_{\mathrm{val}}$ with a deterministic fallback on the validation year for single-pass blind inference.}
+\label{fig:protocol}
+\end{figure}
+
+\section{Dual-Track Temporal Dynamics}
+\subsection{Institutional blended course}
+Table~\ref{tab:private} aggregates the three seeds by window. Counter-intuitively, early screening at Stage~2 already dominates the mid-term: test G-Mean reaches 0.7355 (SD 0.0124; recall 0.7348), capturing over 70\% of failures within a 31.2\% quota. Although test AUC rises steadily across $T=2$--$4$ (0.7762, 0.7797, 0.7944), validation G-Mean climbs faster (0.7783 to 0.8079) because deadline-driven homework and low-stakes quiz compliance separate the validation year more sharply than they transfer across semesters. This optimistic gap triggers quota over-compression: the roster shrinks from $k=284$ ($T=2$) to 229 ($T=4$), trading 6.81pp of test recall (0.7348 to 0.6667; Fig.~\ref{fig:dynamics}b) for specificity and locking test G-Mean on a plateau (0.7275--0.7276; Fig.~\ref{fig:dynamics}a). At $T=5$, summative mock examinations expose true mastery deficits, lifting test AUC (0.8686) and G-Mean to 0.8138$\pm$0.0229 (seed 2026: 0.8284).
+
+\begin{table}[t]
+\centering
+\caption{Institutional blended course (2025 blind test, $N=910$; top-5 pool). G-Mean is mean$\pm$SD over seeds 2026/42/1221; quota $k$ is the rounded three-seed mean; parentheses in Family show how many seeds selected that family.}
+\label{tab:private}
+\setlength{\tabcolsep}{2.2pt}
+\footnotesize
+\begin{tabular}{cccccccc}
+\toprule
+$T$ & Family & Val G-Mean & Test G-Mean & Test AUC & Test recall & $k$ & $p$\\
+\midrule
+2 & LightGBM (2/3) & 0.7783 & 0.7355$\pm$0.0124 & 0.7762 & 0.7348 & 284 & 0.3119\\
+3 & XGBoost (2/3)  & 0.7949 & 0.7275$\pm$0.0221 & 0.7797 & 0.7133 & 277 & 0.3046\\
+4 & LightGBM (2/3) & 0.8079 & 0.7276$\pm$0.0159 & 0.7944 & 0.6667 & 229 & 0.2518\\
+5 & LightGBM (3/3) & 0.8710 & 0.8138$\pm$0.0229 & 0.8686 & 0.7742 & 190 & 0.2086\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{OULAD}
+OULAD follows a different trajectory. Table~\ref{tab:oulad} and Fig.~\ref{fig:dynamics}c summarize it: test G-Mean is 0.7797$\pm$0.0031 at $T=2$, jumps by 4.6pp at $T=3$ (0.8258), and then saturates: $T=3$ to $T=5$ adds only 2.2pp. Validation failure prior is 35.11\% but the test prior is 26.69\%, an 8.42pp drift; the frozen ratio still transfers, with quota $p$ in 0.34--0.36. Missing the first major milestone effectively signals course abandonment, leaving little marginal information thereafter.
+
+\begin{table}[t]
+\centering
+\caption{OULAD (2014J blind test, $N=5{,}714$; top-10 pool). G-Mean is mean$\pm$SD over three seeds; quota $k$ is the rounded three-seed mean; parentheses in Family show how many seeds selected that family.}
+\label{tab:oulad}
+\setlength{\tabcolsep}{2.2pt}
+\footnotesize
+\begin{tabular}{cccccccc}
+\toprule
+$T$ & Family & Val G-Mean & Test G-Mean & Test AUC & Test recall & $k$ & $p$\\
+\midrule
+2 & XGBoost (2/3) & 0.8740 & 0.7797$\pm$0.0031 & 0.8717 & 0.7624 & 2{,}011 & 0.3520\\
+3 & LightGBM (2/3) & 0.8850 & 0.8258$\pm$0.0015 & 0.9165 & 0.8317 & 2{,}023 & 0.3540\\
+4 & LightGBM (2/3) & 0.8995 & 0.8375$\pm$0.0071 & 0.9282 & 0.8343 & 1{,}940 & 0.3395\\
+5 & XGBoost (3/3) & 0.9108 & 0.8474$\pm$0.0027 & 0.9378 & 0.8699 & 2{,}057 & 0.3601\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.68\linewidth]{figs/lncs_fig2_dynamics.pdf}
+\caption{Cross-temporal trajectories across windows $T\in\{2,3,4,5\}$; error bars denote 95\% student-level bootstrap confidence intervals (1,000 resamples). (a) Institutional validation vs.\ test G-Mean plateau and $T=5$ jump; (b) test recall dip under $T=4$ quota compression; (c) OULAD early saturation after $T=3$.}
+\label{fig:dynamics}
+\end{figure}
+
+\subsection{Frozen Ratio versus Frozen Probability Threshold}
+\label{sec:ratio_vs_tau}
+To verify that rank-based quota freezing outperforms leakage-free threshold transfer, we compare against a \emph{Frozen Threshold} baseline ($\tau^*$) that locks the validation-optimal probability cutoff (subject to $\mathrm{Recall}\ge0.80$) and applies it unchanged to the blind cohort, both on raw scores and after validation-side Platt scaling.
+
+\begin{table}[t]
+\centering
+\caption{Leakage-free decision transfer: Frozen Ratio ($p$) vs.\ Frozen Threshold ($\tau^*$; raw and Platt give identical decisions). Means are rounded independently across three seeds; $\Delta k$ is the test deviation from $k=\mathrm{round}(p\times n_{\mathrm{test}})$.}
+\label{tab:ratio_vs_tau}
+\setlength{\tabcolsep}{4.0pt}
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+Setting & Test G-Mean & Test recall & Test $k$ & $\Delta k$\\
+\midrule
+Inst.\ $T=2$: ratio $p$ & \textbf{0.7355} & \textbf{0.7348} & 284 & 0 (0.0\%)\\
+Inst.\ $T=2$: $\tau^*$ & 0.4898 & 0.2617 & 87 & $-196$ ($-69.2\%$)\\
+Inst.\ $T=5$: ratio $p$ & \textbf{0.8138} & \textbf{0.7742} & 190 & 0 (0.0\%)\\
+Inst.\ $T=5$: $\tau^*$ & 0.6369 & 0.4301 & 84 & $-106$ ($-55.8\%$)\\
+OULAD $T=2$: ratio $p$ & \textbf{0.7797} & 0.7624 & 2{,}011 & 0 (0.0\%)\\
+OULAD $T=2$: $\tau^*$ & 0.7694 & 0.8079 & 2{,}350 & $+339$ ($+16.9\%$)  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:ratio_vs_tau} reveals bidirectional instability. On the institutional course, score shift collapses flagged rosters by 69.2\% at $T=2$ ($284\to87$; 283.7$\to$87.3 unrounded) and 55.8\% at $T=5$ ($190\to84$), slashing test G-Mean by 24.6pp and 17.7pp. On OULAD (test prevalence drops by 8.42pp), $\tau^*$ stays within 1.03pp of G-Mean only by overrunning the committed budget by $+339$ seats ($+16.9\%$). Platt scaling yields \emph{identical} decisions to raw scores: any strictly increasing validation-side map $g(\cdot)$ preserves rank order, so $\tau_{\mathrm{Platt}}^*=g(\tau_{\mathrm{raw}}^*)$ and $g(s_i)\ge\tau_{\mathrm{Platt}}^*\iff s_i\ge\tau_{\mathrm{raw}}^*$ for all test students. Monotone calibration cannot repair capacity drift; ratio freezing guarantees zero budget variance.
+
+\section{Baselines, Overtuning, and Missingness}
+\subsection{Cross-Architecture Benchmarking Under Native Missingness}
+Table~\ref{tab:baselines} evaluates heterogeneous families under a unified imputation-free protocol: tree ensembles ingest native NaNs directly, LSTM pairs zero-fill with an explicit binary missingness mask, and logistic regression (LR\textsuperscript{\dag}) uses fold-median fill because linear operators require finite inputs. Three empirical findings emerge:
+
+\begin{enumerate}
+\item \textbf{Quota efficiency over single-feature heuristics.} At Stage~2, the static heuristic $LE_{\mathrm{hw}}$ matches the 116-feature ensemble in AUC (0.7767 vs.\ 0.7762) but needs 383 flags (42.1\%) for 0.8172 recall, depressing G-Mean to 0.7142; the ensemble reaches 0.7355 with 284 seats (31.2\%), saving $\sim$100 slots.
+\item \textbf{Stage-dependent bias--variance trade-off.} At sparse $T=2$, tuned boosting leads (0.7355) over fixed RF (0.7174), LR (0.7047), LSTM (0.7007), and default XGBoost (0.6821). At $T=5$ ($d=581$), an unsearched 500-tree RF reaches 0.8327 (AUC 0.8750, recall 0.8387), surpassing tuned Gradient Boosted Decision Trees (GBDT, 0.8138) and confirming that the $T=5$ jump reflects mock-exam signal rather than search artifacts. While top-5 OOF pruning curbs intra-family overtuning (Section~6.2), single-year validation at high dimension still favors lower-bias boosting (0.8710 vs.\ 0.8141), making fixed RF a strong zero-tuning safeguard once mock exams arrive (Section~8.2).
+\item \textbf{Architecture-dependent missingness sensitivity.} Linear models require stateful imputation and LSTM explicit masks (+1.14pp at $T=5$), whereas trees route structural NaNs with zero accuracy penalty (Section~\ref{sec:impute}).
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{Baselines on the institutional course (validation 2024 $N=871$; test 2025 $N=910$). All rows follow the native-missingness protocol except LR\textsuperscript{\dag} (fold-median fill). $LE_{\mathrm{hw}}$ is a static Stage-2 single-feature benchmark; LSTM positive-class weights use the full ($T=2$) and square-root ($T=5$) negative-to-positive ratios selected on the 2024 validation G-Mean; LSTM averages probabilities across three seeds (2026/2027/2028) before single-pass quota freezing, yielding integer test $k$.}
+\label{tab:baselines}
+\setlength{\tabcolsep}{2.1pt}
+\footnotesize
+\begin{tabular}{llccccc}
+\toprule
+Model & $T$ & Val G-Mean & Test AUC & Test G-Mean & Test recall & Test $k$\\
+\midrule
+Tuned ens. (top-5) & 2 & 0.7783 & 0.7762 & \textbf{0.7355} & 0.7348 & 283.7\\
+Tuned ens. (top-5) & 5 & 0.8710 & 0.8686 & 0.8138 & 0.7742 & 189.7\\
+Single feat. LE$_{\mathrm{hw}}$ & 2 & 0.7390 & 0.7767 & 0.7142 & 0.8172 & 383.0\\
+Logistic reg.\textsuperscript{\dag} & 2 & 0.7402 & 0.7738 & 0.7047 & 0.7599 & 353.3\\
+Logistic reg.\textsuperscript{\dag} & 5 & 0.8221 & 0.8302 & 0.7594 & 0.7491 & 257.7\\
+LSTM (mask, wt 24.95) & 2 & 0.7543 & 0.7485 & 0.7007 & 0.6989 & 308\\
+LSTM (mask, wt 4.995) & 5 & 0.8314 & 0.8356 & 0.7679 & 0.7527 & 247\\
+Fixed RF (500) & 2 & 0.7383 & 0.7711 & 0.7174 & 0.8029 & 367.7\\
+Fixed RF (500) & 5 & 0.8141 & 0.8750 & \textbf{0.8327} & 0.8387 & 219.0\\
+Fixed XGBoost & 2 & 0.7400 & 0.7214 & 0.6821 & 0.7312 & 365.0\\
+Fixed XGBoost & 5 & 0.8701 & 0.8275 & 0.7513 & 0.6487 & 166.0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Candidate-pool regularization}
+Across 48 splits (4 windows $\times$ 4 families $\times$ 3 seeds), 16 tasks conflicted between top-5 and top-10; top-5 wins 12/16 (75\%, +0.0135). At $T=5$, seed 1221, top-10 inflates validation to 0.8789 but collapses to 0.7462, while top-5 secures 0.8254 (+0.0792).
+
+
+
+\subsection{Imputation invariance ablation}\label{sec:impute}
+To test whether stateful imputation improves over native missingness, we fix the Table~\ref{tab:private} champion trees across three seeds and compare native NaN, zero fill (scores and counts set to 0), and stateful median fill (training-cohort $n>0$ median). We report both independently frozen ratios ($p_{\mathrm{own}}$) and fixed native quotas ($p_{\mathrm{native}}$).
+
+\begin{table}[t]
+\centering
+\caption{Three-seed mean test G-Mean across missingness treatments (institutional course, $N=910$). Parentheses: delta vs.\ native under fixed $p_{\mathrm{native}}$.}
+\label{tab:nan}
+\setlength{\tabcolsep}{5pt}
+\small
+\begin{tabular}{lccc}
+\toprule
+Window & Native ($p_{\mathrm{own}}$) & Zero ($p_{\mathrm{own}}$ / $p_{\mathrm{native}}$) & Median ($p_{\mathrm{own}}$ / $p_{\mathrm{native}}$)\\
+\midrule
+$T=2$ & 0.7355 & 0.7359 / 0.7414 (+0.59pp) & 0.7290 / 0.7294 ($-$0.61pp)\\
+$T=5$ & 0.8138 & 0.8080 / 0.8072 ($-$0.66pp) & 0.8129 / 0.8161 (+0.23pp)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:nan} shows strict equivalence for trees: all variants lie within $\pm0.66$pp with sign flips, and native NaN edges out median at both windows under independently frozen ratios ($p_{\mathrm{own}}$), while trailing by only 0.23pp under fixed $p_{\mathrm{native}}$ at $T=5$. Unlike LSTM (mask: +1.14pp at $T=5$), tree splits absorb non-compliance without loss, justifying a stateless pipeline without cross-year medians while preserving zero-vs.-missing audit trails.
+
+\section{Deployment Simplification and Audits}
+\subsection{Safety-threshold sensitivity}
+\label{sec:alpha}
+For $\alpha\in\{0.70,0.75,0.80\}$, all 12 champions are identical, confirming a non-intrusive floor (the optimum already satisfies recall $\ge0.80$); $\alpha=0.85$ expands quotas smoothly (test G-Mean 0.6999$\to$0.8284 from $T=2$ to $T=5$).
+
+\subsection{Unified Versus Per-Course Quotas}
+\label{sec:percourse}
+Applying one campus-wide ratio $p$ within each course eliminates cross-course score-scale mismatch. On OULAD ($T=2$, seed 2026), micro-aggregated per-course dispatch lifts test G-Mean by +4.71pp over Table~\ref{tab:oulad}'s pooled 0.7797 (0.8268; course-weighted 0.8276), slightly exceeding course-specific $p_c$ (0.8252, $+0.16$pp). Across all 12 splits (4 windows $\times$ 3 seeds), one campus ratio (33\%--37\%) tracks $p_c$ within $[-0.0041, +0.0066]$, simplifying governance.
+
+\subsection{Horizon Sufficiency and Milestone Alignment}
+To separate horizon from schedule alignment, we benchmark calendar cutoffs (seed 2026) at Day~14, Day~28, and the horizon-matched median Stage-2 end ($D_{\mathrm{eq}}=87$; mean 84.7 days across 18 course--presentation pairs; 112 features). Day~14 and Day~28 reach only 0.5681 and 0.6109 G-Mean, flagging 64.6\%/59.5\%. At $D_{\mathrm{eq}}=87$, LightGBM rises 14.53pp over Day~14 to 0.7134 (AUC 0.8150, recall 0.7928; LR 0.6818) but still trails Table~\ref{tab:oulad}'s three-seed Stage~2 mean (0.7797) by 6.63pp with 12.2pp more seats (47.4\%, $k=2{,}709$ vs.\ 35.2\%, $k=2{,}011$). Fixed days conflate pre- and post-assessment phases across heterogeneous lengths; milestone partitioning preserves alignment and lowers quota overhead.
+
+\subsection{Enrolled-roster withdrawal audit}\label{sec:audit}
+Main tables evaluate completers to align with benchmarks \cite{10,15}. To verify zero future-label leakage on live rosters, we reconstruct OULAD at $T=2$, removing only pre-$T_2$ drops while retaining all students active at $T=2$: the 2013B/J training pool expands to 10,782 (9,489 completers + 1,293 later withdrawals) and the 2014J test pool to 6,375 (5,714 + 661). Applying the frozen ratio ($p\approx0.35$, $k\approx2{,}244$) yields two findings:
+
+\textbf{Withdrawal concentration and quota crowd-out.} On the unfiltered roster, failure-trained champions (trained on the 9,489 completers) achieve composite risk recall (Fail $\cup$ Late-Withdrawn) 0.7362, +2.06pp above full-pool fail-only recall (0.7156). Because 661 imminent dropouts enter the pool while the three-seed mean quota expands by only $\sim$233 seats ($2{,}011 \rightarrow 2{,}244$), disengaged future dropouts concentrate at the top of the ranking and absorb advisory slots, trading off 4.68pp of fail-only recall relative to the Table~\ref{tab:oulad} completer-pool baseline (0.7624 at $k=2{,}011$). This is capacity dilution, not label leakage.
+
+\textbf{Label-specification invariance.} Composite-label retraining yields identical composite recall (0.7362) and a $-0.56$pp fail-only shift (0.7100): failure-trained trees already rank dropouts in the extreme tail, so unfiltered deployment needs only quota headroom, not new labels.
+
+\subsection{Prior-Shock Stress Test Under Grading Tightening}
+\label{sec:prior_shock}
+We add a rolling stress test: train on 2020--2022, freeze $p$ and $\tau^*$ on 2023 (3.72\% failure), and evaluate blindly on 2024 (9.76\%, a 2.62$\times$ surge) using a fixed default LightGBM configuration (200 trees, no 2024 tuning) to guarantee zero temporal leakage. At $T=2$, ratio freezing attains G-Mean 0.6456 and recall 0.9176 ($k=507$, 58.2\%), whereas $\tau^*$ reaches 0.6912 with lower recall 0.8941 ($k=442$): the low-prevalence guardrail preserves recall at the cost of a wider roster. At $T=5$, ratio freezing beats $\tau^*$ in both G-Mean (0.8113 vs.\ 0.8073) and recall (0.7412 vs.\ 0.6941) while avoiding a 44-seat contraction ($k=151$ vs.\ 107). The guardrail thus remains effective at summative stages; when a reform more than doubles the prior, early-window deployment should either accept a wider roster or re-anchor validation.
+
+\section{Prospective Deployment, Playbook, and Ethical Boundaries}
+\subsection{Prospective Fall 2026 Roster Run and System Footprint}
+We executed the stateless native-NaN pipeline prospectively on the Fall 2026 cohort of \emph{Fundamentals of Programming} ($N=899$ students across 28 sections: 497 Computer Science, 372 Software Engineering, 30 Business). Following our rolling re-anchoring guideline (Section~\ref{sec:prior_shock}), the production model was refitted on 2020--2024 and re-anchored on 2025 to freeze $p=0.3780$ ($344/910$) at the pilot checkpoint ($T=3$). The protocol flagged $\mathrm{round}(0.3780\times899)=340$ students (37.82\%) from logs with 15.2\% overall and 47.9\% score-column missingness, validating zero-imputation operation. Ingestion, training, and scoring take under two seconds on one desktop CPU (Section~\ref{sec:missingness}). Final examinations remain pending, so we claim only verified operability.
+
+\subsection{Deployment playbook}
+\textbf{Blended course}: launch at Stage~2 ($\sim$31\%) with regularized boosting, resist trimming at $T=3,4$, and refine to $\sim$21\% at Stage~5 using fixed RF as a zero-tuning option (Table~\ref{tab:baselines}).
+
+\subsection{Limitations and ethics}
+The institutional data cover one STEM course and OULAD five modular courses; transfer to humanities needs validation. Rosters must serve only supportive advising, never punitive tracking or stigmatization, under institutional privacy policy. Main tables evaluate completers; Section~\ref{sec:audit} audits active rosters.
+
+\section{Conclusion}
+We presented the Frozen Warning Ratio Protocol, a leakage-free framework addressing quota stability and window timing in cross-semester academic early warning. Freezing the validation-optimal warning proportion eliminates the roster collapses and budget overruns of fixed probability thresholds---even after monotone calibration---while preserving recall under a 2.62$\times$ prior shock. Our cross-temporal analysis shows that waiting for more logs is not monotonically beneficial: milestone-aligned Stage~2 captures over 70\% of failures and beats calendar cutoffs, whereas blended courses face a mid-term quota-compression trap before Stage~5 mock exams and online courses saturate by Stage~3. Combined with stateless native-missingness handling in tree ensembles, these findings bridge offline benchmarking and reliable, semester-start deployment.
+
+\begin{thebibliography}{16}
+\footnotesize
+\setlength{\itemsep}{-2pt}
+\setlength{\parskip}{0pt}
+\bibitem{1} Shi, X., Wang, Y., Ding, C., Gao, B.W., Shen, X.: Applications of machine learning for at-risk student prediction in online education: a 10-year systematic review. J. Comput. Assist. Learn. 41(1), e70058 (2025)
+\bibitem{2} Baker, R.S.J.d., Yacef, K.: The state of educational data mining in 2009: a review and future visions. J. Educ. Data Min. 1(1), 3--17 (2009)
+\bibitem{3} Romero, C., Ventura, S.: Educational data mining: a review of the state of the art. IEEE Trans. Syst. Man Cybern. C 40(6), 601--618 (2010)
+\bibitem{5} Bond, M., Khosravi, H., De Laat, M., Bergdahl, N., Negrea, V., Oxley, E., Pham, P., Chong, S.W., Siemens, G.: A meta-systematic review of artificial intelligence in higher education. Int. J. Educ. Technol. High. Educ. 21, 4 (2024)
+\bibitem{6} Zhou, Q., Guan, X., He, L., Fang, H., Yin, C.: Educational data mining for smart education: progress and trends. J. Softw. 26(11), 3026--3042 (2015)
+\bibitem{7} Kuzilek, J., Hlosta, M., Zdrahal, Z.: Open University Learning Analytics dataset. Sci. Data 4, 170171 (2017)
+\bibitem{8} Ga\v{s}evi\'c, D., Dawson, S., Rogers, T.: Learning analytics should not promote one size fits all. Internet High. Educ. 28, 68--84 (2016)
+\bibitem{9} Macfadyen, L.P., Dawson, S.: Mining LMS data to develop an early warning system for educators. Comput. Educ. 54(2), 588--599 (2010)
+\bibitem{10} Adnan, M., Habib, A., Ashraf, J., Mussadiq, S., Raza, A.A., Abid, M., Bashir, M., Khan, S.U.: Predicting at-risk students at different percentages of course length. IEEE Access 9, 7519--7539 (2021)
+\bibitem{11} Feng, W., Tang, J., Liu, T.X.: Understanding dropouts in MOOCs. In: AAAI HCOMP, pp. 517--526 (2019)
+\bibitem{12} Gardner, J., Yu, R., Nguyen, Q., Tingley, D., Rafferty, A., Brooks, C.: Cross-institutional transfer learning for educational models. In: HICSS, pp. 1472--1481 (2021)
+\bibitem{13} Schwerter, J., Fleischer, J., Wirth, J., Leutner, D.: Cross-course generalizability of SRL-aligned predictive models. J. Learn. Anal. 10(2), 56--73 (2023)
+\bibitem{14} Rimal, S., Sharma, S., Alsadoon, A.: Hyperparameter tuning for student performance prediction. Multimed. Tools Appl. 83, 74349--74364 (2024)
+\bibitem{15} Li, Y., Chen, J., Yin, Z., Jia, H., Wu, Z.: Kinematics-inspired behavioral dynamics and risk-constrained ensemble learning for student performance prediction in blended environments. In: KSEM 2026. LNAI, vol. 16631, pp. 381--391. Springer, Cham (2026)
+\bibitem{16} Hollmann, N., M\"uller, S., Eggensperger, K., Hutter, F.: TabPFN: a transformer that solves small tabular classification problems in a second. In: ICLR (2023)
+\bibitem{17} Hollmann, N., M\"uller, S., Purucker, L., Krishnakumar, A., Bischl, B., Hutter, F.: Accurate predictions on small data with a tabular foundation model. Nature 637, 319--326 (2025)
+\bibitem{18} Kusumawardani, S.S., Alfarozi, R.P.: Transformer encoder model for sequential prediction of student performance. IEEE Access 11, 23154--23166 (2023)
+\end{thebibliography}
+
+\end{document}

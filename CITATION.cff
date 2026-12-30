@@ -3,7 +3,11 @@ message: "If you refer to this protocol or the frozen-ratio evaluation design, p
 authors:
   - family-names: Li
     given-names: Yinghe
-title: "A Frozen Warning-Ratio Protocol for Cross-Semester Academic Risk Prediction"
+  - family-names: Chen
+    given-names: Juan
+  - family-names: Jia
+    given-names: Haiyang
+title: "Frozen Warning Ratio: Quota Stability and Window Timing for Cross-Semester Academic Early Warning"
 type: manuscript
 year: 2026
 repository-code: "https://github.com/lyh112358/frozen-warning-ratio-protocol"
